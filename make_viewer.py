@@ -43,6 +43,7 @@ html = """<!DOCTYPE html>
   <button data-view="gate">校门主楼</button>
   <button data-view="clock">钟楼</button>
   <button id="hl">高亮新楼+连廊+铺地</button>
+  <button id="night">夜景</button>
 </div>
 <script type="module">
 import * as THREE from 'three';
@@ -75,7 +76,8 @@ controls.minDistance = 20;
 controls.maxDistance = 900;
 controls.enableDamping = true;
 
-scene.add(new THREE.HemisphereLight(0xdfeaf5, 0x6a7a5a, 1.15));
+const hemi = new THREE.HemisphereLight(0xdfeaf5, 0x6a7a5a, 1.15);
+scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff2dd, 2.2);
 sun.position.set(220, 320, 140);
 sun.castShadow = true;
@@ -136,6 +138,29 @@ document.getElementById('hl').addEventListener('click', (e) => {
     if (o.name.includes('新建教学楼')) o.material.color.setHex(0xe67e22);
     else if (o.name.includes('两楼连廊') || o.name.includes('两楼间铺地')) o.material.color.setHex(0x16a3a3);
   }
+});
+
+
+let night = false;
+document.getElementById('night').addEventListener('click', (e) => {
+  night = !night;
+  e.currentTarget.classList.toggle('on', night);
+  e.currentTarget.textContent = night ? '白天' : '夜景';
+  const bg = night ? 0x0b1626 : 0x9db3c4;
+  scene.background.setHex(bg);
+  scene.fog.color.setHex(bg);
+  document.body.style.background = night ? '#0b1626' : '#9db3c4';
+  hemi.intensity = night ? 0.22 : 1.15;
+  hemi.color.setHex(night ? 0x8fb4e0 : 0xdfeaf5);
+  hemi.groundColor.setHex(night ? 0x1a2432 : 0x6a7a5a);
+  sun.intensity = night ? 0.35 : 2.2;
+  sun.color.setHex(night ? 0xbdd4ff : 0xfff2dd);
+  if (model) model.traverse((o) => {
+    if (!o.isMesh || !o.material || !o.material.emissive) return;
+    const n = o.material.name || '';
+    if (n.includes('窗户灯光')) o.material.emissiveIntensity = night ? 2.4 : 0.55;
+    else if (n.includes('灯头')) o.material.emissiveIntensity = night ? 3.2 : 0.6;
+  });
 });
 
 addEventListener('resize', () => {

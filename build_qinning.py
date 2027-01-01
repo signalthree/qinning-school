@@ -529,6 +529,271 @@ for wy in range(-62, 123, 12):
     caps.append((168, wy, 2.6, 0.95, 0.95, 0.35))
 merged_boxes("围墙柱帽", caps, CREAM)
 
+
+# ---------- 细节优化第三轮 (2027-01-01 晚, 用户: 能加的都加) ----------
+# 不动建筑位置/尺寸/连廊, 不删已有细节; 小件全部合并网格
+import random as _random
+_rng = _random.Random(20270101)
+
+def merged_beams(name, beams, material):
+    """beams: [(p1,p2,thickness)] 两点间方梁, 合并成单对象(自行车架/扶手等)"""
+    verts, faces = [], []
+    for (p1, p2, t) in beams:
+        ax = [p2[i] - p1[i] for i in range(3)]
+        L = math.sqrt(sum(v * v for v in ax)) or 1.0
+        ax = [v / L for v in ax]
+        ref = (0, 0, 1) if abs(ax[2]) < 0.9 else (1, 0, 0)
+        u = [ax[1]*ref[2]-ax[2]*ref[1], ax[2]*ref[0]-ax[0]*ref[2], ax[0]*ref[1]-ax[1]*ref[0]]
+        ul = math.sqrt(sum(v*v for v in u)) or 1.0
+        u = [v/ul*t/2 for v in u]
+        v = [ax[1]*u[2]-ax[2]*u[1], ax[2]*u[0]-ax[0]*u[2], ax[0]*u[1]-ax[1]*u[0]]
+        vl = math.sqrt(sum(c*c for c in v)) or 1.0
+        v = [c/vl*t/2 for c in v]
+        b = len(verts)
+        for p in (p1, p2):
+            for su, sv in ((-1,-1),(1,-1),(1,1),(-1,1)):
+                verts.append(tuple(p[i] + su*u[i] + sv*v[i] for i in range(3)))
+        faces += [(b,b+3,b+2,b+1),(b+4,b+5,b+6,b+7),(b,b+1,b+5,b+4),
+                  (b+2,b+3,b+7,b+6),(b,b+4,b+7,b+3),(b+1,b+2,b+6,b+5)]
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces); me.update()
+    o = bpy.data.objects.new(name, me)
+    bpy.context.collection.objects.link(o)
+    if material: me.materials.append(material)
+    return o
+
+def merged_spheres(name, spheres, material, seg=10, rings=7):
+    """spheres: [(x,y,z,r)] 低模球合并(学生头)"""
+    verts, faces = [], []
+    for (cx, cy, cz, r) in spheres:
+        b = len(verts)
+        for ri in range(rings + 1):
+            phi = math.pi * ri / rings
+            for si in range(seg):
+                th = 2 * math.pi * si / seg
+                verts.append((cx + r*math.sin(phi)*math.cos(th),
+                              cy + r*math.sin(phi)*math.sin(th),
+                              cz + r*math.cos(phi)))
+        for ri in range(rings):
+            for si in range(seg):
+                a = b + ri*seg + si
+                c = b + ri*seg + (si + 1) % seg
+                faces.append((a, c, c + seg, a + seg))
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces); me.update()
+    o = bpy.data.objects.new(name, me)
+    bpy.context.collection.objects.link(o)
+    if material: me.materials.append(material)
+    return o
+
+# 0) 修 preview 左下黑矩形: 西侧道路与南侧道路同高(z顶0.2)重叠面共面闪烁,
+#    在交叉口覆一层同色薄面(顶0.23)消除共面
+merged_boxes("西路南路交叉口覆面", [(-150, -100, 0.2, 16.4, 18.4, 0.03)], ROAD)
+
+# 1) 红砖砖缝(几何线, GLB可导出): 横缝每0.9m四面 + 南北竖缝错缝
+MORTAR = mat("砖缝砂浆", (0.58, 0.34, 0.27))
+_brick_h, _brick_v = [], []
+_BRICK_BLDGS = BLDGS + [("体育馆", -88, 112, 48, 26, 3)]
+for nm, x, y, sx, sy, fl in _BRICK_BLDGS:
+    h = fl * 3.6
+    row = 0
+    z = 1.2
+    while z < h - 0.2:
+        _brick_h += [(x, y - sy/2 - 0.02, z, sx, 0.05, 0.09),
+                     (x, y + sy/2 + 0.02, z, sx, 0.05, 0.09),
+                     (x - sx/2 - 0.02, y, z, 0.05, sy, 0.09),
+                     (x + sx/2 + 0.02, y, z, 0.05, sy, 0.09)]
+        # 竖缝: 南北面, 每5.4m一格, 相邻行错开2.7m
+        off = 5.4 if row % 2 else 0.0
+        vx = x - sx/2 + 5.4 + off
+        while vx < x + sx/2 - 1:
+            _brick_v.append((vx, y - sy/2 - 0.02, z - 1.15, 0.09, 0.05, 1.1))
+            vx += 10.8
+        z += 1.2; row += 1
+# 钟楼四面横缝
+z = 1.2
+while z < 33.8:
+    _brick_h += [(-48, -18.02, z, 10, 0.05, 0.09), (-48, -5.98, z, 10, 0.05, 0.09),
+                 (-53.02, -12, z, 0.05, 12, 0.09), (-42.98, -12, z, 0.05, 12, 0.09)]
+    z += 1.2
+merged_boxes("红砖横缝", _brick_h, MORTAR)
+merged_boxes("红砖竖缝", _brick_v, MORTAR)
+
+# 2) 窗户透光: 约30%窗格暖黄发光(材质名"窗户灯光", 查看器夜景调强)
+LITWIN = mat("窗户灯光", (1.0, 0.80, 0.45), 0.4)
+_lb = LITWIN.node_tree.nodes["Principled BSDF"]
+_lb.inputs["Emission Color"].default_value = (1.0, 0.72, 0.32, 1)
+_lb.inputs["Emission Strength"].default_value = 0.55
+_lit = []
+for nm, x, y, sx, sy, fl in _BRICK_BLDGS:
+    nx = int(sx // 4); ny = int(sy // 5)
+    for f in range(fl):
+        z = f * 3.6 + 1.22
+        for sgn in (-1, 1):  # 南北面
+            for i in range(nx):
+                if _rng.random() < 0.30:
+                    wx = x - sx*0.46 + (i + 0.5) * (sx*0.92 / max(nx, 1))
+                    if nm == "主楼" and sgn < 0 and abs(wx - x) < 23:
+                        continue  # 主楼南面中部是玻璃幕墙, 单独处理
+                    _lit.append((wx, y + sgn*(sy/2 + 0.14), z, sx*0.92/max(nx,1)*0.72, 0.05, 1.28))
+            for i in range(ny):  # 东西山墙
+                if _rng.random() < 0.25:
+                    wy = y - sy*0.4 + (i + 0.5) * (sy*0.8 / max(ny, 1))
+                    _lit.append((x + sgn*(sx/2 + 0.14), wy, z, 0.05, sy*0.8/max(ny,1)*0.7, 1.28))
+# 主楼玻璃幕墙部分格发光(11列x4层)
+for ci in range(11):
+    for ri in range(4):
+        if _rng.random() < 0.35:
+            _lit.append((-20 + ci*4, 8.5, 3.7 + ri*3.3, 3.4, 0.06, 2.9))
+merged_boxes("透光窗户", _lit, LITWIN)
+
+# 3) 停车场补满: 填空车位 + 南北两排紧凑车, 按颜色合并+车舱+车轮
+_car_body = {}
+_car_cabin, _car_wheel = [], []
+_CAR_PALETTE = [(0.72,0.72,0.74),(0.14,0.14,0.17),(0.62,0.12,0.12),(0.18,0.34,0.62),
+                (0.88,0.88,0.88),(0.25,0.45,0.35),(0.75,0.55,0.20),(0.45,0.20,0.55)]
+def _add_car(cx, cy, length=4.6):
+    col = _CAR_PALETTE[_rng.randrange(len(_CAR_PALETTE))]
+    _car_body.setdefault(col, []).append((cx, cy, 0.28, 1.85, length, 0.72))
+    _car_cabin.append((cx, cy - 0.25, 1.0, 1.65, length*0.52, 0.62))
+    for dx in (-0.82, 0.82):
+        for dy in (-length/2 + 0.75, length/2 - 0.75):
+            _car_wheel.append((cx + dx, cy + dy, 0.06, 0.24, 0.62, 0.56))
+for side, cx in (("西", -82), ("东", 82)):
+    for i in range(10):
+        px = cx - 27 + i * 6
+        if i % 3 == 2:
+            _add_car(px + 3, -52)               # 原空车位
+        if i % 2 == 0:
+            _add_car(px + 3, -47.2, 4.1)        # 北排
+        if i % 2 == 1:
+            _add_car(px + 3, -56.8, 4.1)        # 南排
+for idx, (col, boxes_) in enumerate(sorted(_car_body.items())):
+    merged_boxes(f"补充车辆{idx}", boxes_, mat(f"补充车漆{idx}", col, 0.35))
+merged_boxes("补充车舱", _car_cabin, DARK)
+merged_boxes("补充车轮", _car_wheel, mat("轮胎", (0.05, 0.05, 0.06)))
+
+# 4) 学生小人: 腿+躯干(校服色)+头+发, 广场/操场/楼前散布
+_people = {}   # material -> boxes
+_heads, _hair = [], []
+_UNIFORMS = [((0.16,0.30,0.65),(0.12,0.14,0.30)), ((0.85,0.85,0.88),(0.16,0.30,0.65)),
+             ((0.70,0.15,0.15),(0.15,0.15,0.18)), ((0.20,0.45,0.40),(0.85,0.85,0.88)),
+             ((0.90,0.70,0.20),(0.20,0.20,0.35))]
+_SKIN = mat("肤色", (0.92, 0.72, 0.58))
+_HAIRM = mat("头发", (0.08, 0.06, 0.05))
+def _person(px, py, pz=0.25):
+    top_c, leg_c = _UNIFORMS[_rng.randrange(len(_UNIFORMS))]
+    s = _rng.uniform(0.92, 1.05)
+    yaw = _rng.uniform(0, math.pi)
+    w = 0.42 * s if abs(math.sin(yaw)) < 0.7 else 0.26 * s
+    d = 0.26 * s if abs(math.sin(yaw)) < 0.7 else 0.42 * s
+    _people.setdefault(leg_c, []).append((px, py, pz, w*0.8, d*0.8, 0.78*s))
+    _people.setdefault(top_c, []).append((px, py, pz + 0.78*s, w, d, 0.62*s))
+    _heads.append((px, py, pz + 1.55*s, 0.155*s))
+    _hair.append((px, py, pz + 1.63*s, 0.30*s, 0.30*s, 0.13*s))
+# 广场(避开旗杆基座/花坛y=-43/长椅x=±45)
+_n = 0
+while _n < 34:
+    px, py = _rng.uniform(-50, 50), _rng.uniform(-38, 4)
+    if abs(px) < 4 and abs(py + 2) < 4: continue
+    if abs(abs(px) - 45) < 2: continue
+    _person(px, py); _n += 1
+# 操场草坪+跑道边
+for _ in range(14):
+    _person(_rng.uniform(122, 154), _rng.uniform(-2, 62), 0.5)
+for _ in range(6):
+    _person(_rng.choice([114.5, 161.5]), _rng.uniform(-8, 68), 0.25)
+# 篮球场
+for _ in range(8):
+    _person(_rng.uniform(114, 162), _rng.uniform(-54, -22), 0.32)
+# 教学楼前
+for nm, x, y, sx, sy, fl in BLDGS[:6]:
+    for _ in range(3):
+        _person(x + _rng.uniform(-sx/3, sx/3), y - sy/2 - _rng.uniform(4, 8), 0.0)
+# 校门口
+for _ in range(6):
+    _person(_rng.uniform(-20, 20), _rng.uniform(-66, -58), 0.25)
+for idx, (col, boxes_) in enumerate(sorted(_people.items())):
+    merged_boxes(f"学生校服{idx}", boxes_, mat(f"校服{idx}", col))
+merged_spheres("学生头", _heads, _SKIN, seg=8, rings=5)
+merged_boxes("学生头发", _hair, _HAIRM)
+
+# 5) 宣传栏: 广场东西/主楼前/西侧楼前, 立柱+框+彩色海报+顶棚
+_board_frame, _board_post = [], []
+_poster_cols = [(0.75,0.20,0.20),(0.20,0.40,0.75),(0.25,0.60,0.35),(0.90,0.70,0.20)]
+_posters = {c: [] for c in _poster_cols}
+def _notice_board(bx, by, along_x=True):
+    L, H = 6.0, 2.2
+    if along_x:
+        _board_frame.append((bx, by, 0.85, L, 0.18, H))
+        _board_frame.append((bx, by, 3.15, L + 0.7, 0.9, 0.14))
+        for dx in (-L/2 + 0.4, L/2 - 0.4):
+            _board_post.append((bx + dx, by, 0.25, 0.22, 0.22, 2.95))
+        for i in range(3):
+            _posters[_poster_cols[i % 4]].append(
+                (bx - 1.9 + i*1.9, by - 0.13, 1.05, 1.65, 0.06, 1.75))
+    else:
+        _board_frame.append((bx, by, 0.85, 0.18, L, H))
+        _board_frame.append((bx, by, 3.15, 0.9, L + 0.7, 0.14))
+        for dy in (-L/2 + 0.4, L/2 - 0.4):
+            _board_post.append((bx, by + dy, 0.25, 0.22, 0.22, 2.95))
+        for i in range(3):
+            _posters[_poster_cols[(i + 1) % 4]].append(
+                (bx - 0.13, by - 1.9 + i*1.9, 1.05, 0.06, 1.65, 1.75))
+_notice_board(-38, -14); _notice_board(38, -14)
+_notice_board(-24, 0); _notice_board(24, 0)
+_notice_board(-58, -28, along_x=False); _notice_board(58, -28, along_x=False)
+merged_boxes("宣传栏框", _board_frame, mat("宣传栏蓝", (0.16, 0.32, 0.55)))
+merged_boxes("宣传栏柱", _board_post, METAL)
+for idx, (col, boxes_) in enumerate(sorted(_posters.items())):
+    if boxes_:
+        merged_boxes(f"宣传海报{idx}", boxes_, mat(f"海报{idx}", col, 0.5))
+
+# 6) 垃圾桶: 分类双桶(绿+灰)沿广场/道路/操场
+_bin_green, _bin_grey, _bin_lid = [], [], []
+def _bins(bx, by, bz=0.25):
+    _bin_green.append((bx - 0.42, by, bz, 0.72, 0.62, 0.95))
+    _bin_grey.append((bx + 0.42, by, bz, 0.72, 0.62, 0.95))
+    _bin_lid.append((bx, by, bz + 0.95, 1.65, 0.72, 0.1))
+for sgn in (-1, 1):
+    for by in (-36, -16, 4):
+        _bins(sgn * 49, by)
+    _bins(sgn * 30, -60)
+    _bins(sgn * 58, 12, 0.0)
+_bins(110, -16, 0.2); _bins(110, 76, 0.0); _bins(-58, 49.5, 0.25)
+_bins(-116, 30, 0.0); _bins(20, -60); _bins(-20, -60)
+merged_boxes("垃圾桶绿", _bin_green, mat("分类绿", (0.15, 0.50, 0.28)))
+merged_boxes("垃圾桶灰", _bin_grey, mat("分类灰", (0.45, 0.47, 0.50)))
+merged_boxes("垃圾桶盖", _bin_lid, METAL)
+
+# 7) 自行车棚: 西侧空地(-128,85), 棚顶+立柱+12辆简易自行车
+_SHED_X, _SHED_Y = -128, 85
+merged_boxes("车棚立柱", [(_SHED_X + dx, _SHED_Y + dy, 0, 0.22, 0.22, 2.7)
+                          for dx in (-11, -3.7, 3.7, 11) for dy in (-2.6, 2.6)], METAL)
+_shed_roof = box("车棚顶", _SHED_X, _SHED_Y, 2.7, 25, 6.6, 0.18, mat("车棚蓝顶", (0.30, 0.48, 0.68), 0.5))
+_shed_roof.rotation_euler = (math.radians(4), 0, 0)
+_bike_beams, _bike_seats = [], []
+for i in range(12):
+    bx = _SHED_X - 10.2 + i * 1.85
+    by = _SHED_Y + (0.5 if i % 2 else -0.5)
+    # 两轮(八边形轮圈) 车轮平面沿Y
+    for wy in (by - 0.52, by + 0.52):
+        pts = [(bx, wy + 0.34*math.cos(k*math.pi/4), 0.36 + 0.34*math.sin(k*math.pi/4))
+               for k in range(8)]
+        for k in range(8):
+            _bike_beams.append((pts[k], pts[(k + 1) % 8], 0.045))
+    # 车架: 后轴-座-把-前轴三角
+    _bike_beams += [((bx, by - 0.52, 0.36), (bx, by - 0.12, 0.92), 0.05),
+                    ((bx, by - 0.12, 0.92), (bx, by + 0.38, 0.95), 0.05),
+                    ((bx, by + 0.38, 0.95), (bx, by + 0.52, 0.36), 0.05),
+                    ((bx, by - 0.52, 0.36), (bx, by + 0.05, 0.34), 0.05),
+                    ((bx, by + 0.05, 0.34), (bx, by + 0.38, 0.95), 0.05),
+                    ((bx - 0.26, by + 0.38, 1.0), (bx + 0.26, by + 0.38, 1.0), 0.045)]
+    _bike_seats.append((bx, by - 0.14, 0.94, 0.24, 0.34, 0.07))
+merged_beams("自行车架轮", _bike_beams, mat("自行车色", (0.25, 0.28, 0.35), 0.45))
+merged_boxes("自行车座", _bike_seats, mat("车座黑", (0.08, 0.08, 0.09)))
+
+
 # ---------- 相机 + 灯光 + 世界 ----------
 bpy.ops.object.camera_add(location=(185, -245, 175), rotation=(math.radians(58), 0, math.radians(38)))
 cam = bpy.context.object; cam.name = "航拍相机"; cam.data.lens = 30
