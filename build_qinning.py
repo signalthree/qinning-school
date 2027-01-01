@@ -279,6 +279,256 @@ for k in range(8):
     o = box(f"花园步道{k}", -88+math.cos(a)*8, 90+math.sin(a)*8, 0.42, 9, 1.6, 0.08, PLAZA)
     o.rotation_euler = (0,0,a)
 
+# ---------- 细节优化第二轮 (2027-01-01 晚) ----------
+# 不动任何建筑位置/尺寸/连廊; 重复小件用合并网格(一个对象装很多盒子)控制对象数
+def merged_boxes(name, boxes, material):
+    """boxes: [(x,y,z底,sx,sy,sz), ...] 合并成单个网格对象"""
+    verts, faces = [], []
+    for (x, y, z, sx, sy, sz) in boxes:
+        b = len(verts)
+        for dx, dy, dz in ((-1,-1,0),(1,-1,0),(1,1,0),(-1,1,0),
+                           (-1,-1,1),(1,-1,1),(1,1,1),(-1,1,1)):
+            verts.append((x + dx*sx/2, y + dy*sy/2, z + dz*sz))
+        faces += [(b,b+3,b+2,b+1),(b+4,b+5,b+6,b+7),(b,b+1,b+5,b+4),
+                  (b+2,b+3,b+7,b+6),(b,b+4,b+7,b+3),(b+1,b+2,b+6,b+5)]
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces); me.update()
+    o = bpy.data.objects.new(name, me)
+    bpy.context.collection.objects.link(o)
+    if material: me.materials.append(material)
+    return o
+
+WOOD  = mat("木色", (0.45, 0.30, 0.18))
+METAL = mat("深灰金属", (0.20, 0.21, 0.23), 0.5)
+LGREEN = mat("浅绿树冠", (0.16, 0.48, 0.14))
+EQUIP = mat("设备灰2", (0.62, 0.64, 0.67))
+JOINT = mat("砖墙缝", (0.30, 0.07, 0.05))
+LAMPHEAD = mat("灯头", (0.95, 0.90, 0.75), 0.4)
+_bsdf = LAMPHEAD.node_tree.nodes["Principled BSDF"]
+_bsdf.inputs["Emission Color"].default_value = (1.0, 0.92, 0.70, 1)
+_bsdf.inputs["Emission Strength"].default_value = 0.6
+
+# 北立面窗格竖框 + 东西山墙窗带/竖框 + 楼层分格线 + 南立面伸缩缝
+# 入口玻璃门/门框/台阶扶手 + 南立面空调外机(带格栅)
+door_frames, doors, rails, ac_units, ac_grilles = [], [], [], [], []
+for nm, x, y, sx, sy, fl in BLDGS:
+    h = fl * 3.6
+    north_mull, side_bands, side_mull, slab_lines, joints = [], [], [], [], []
+    nx = int(sx // 5)
+    ny = int(sy // 5)
+    for f in range(fl):
+        z = f * 3.6 + 1.1
+        for i in range(nx + 1):  # 北面竖框(与南面同密度)
+            wx = x - sx*0.46 + i * (sx*0.92 / max(nx, 1))
+            north_mull.append((wx, y + sy/2 + 0.14, z, 0.18, 0.1, 1.5))
+        for sgn in (-1, 1):  # 东西山墙窗带+竖框
+            side_bands.append((x + sgn*(sx/2 + 0.06), y, z, 0.12, sy*0.8, 1.5))
+            for i in range(ny + 1):
+                wy = y - sy*0.4 + i * (sy*0.8 / max(ny, 1))
+                side_mull.append((x + sgn*(sx/2 + 0.14), wy, z, 0.1, 0.18, 1.5))
+        if f >= 1:  # 楼层分格线(四面浅色横带)
+            lz = f * 3.6 - 0.15
+            slab_lines += [(x, y - sy/2 - 0.04, lz, sx, 0.16, 0.3),
+                           (x, y + sy/2 + 0.04, lz, sx, 0.16, 0.3),
+                           (x - sx/2 - 0.04, y, lz, 0.16, sy, 0.3),
+                           (x + sx/2 + 0.04, y, lz, 0.16, sy, 0.3)]
+    jx = x - sx/2 + 13  # 南立面竖向伸缩缝
+    while jx < x + sx/2 - 4:
+        joints.append((jx, y - sy/2 - 0.03, 0, 0.15, 0.06, h))
+        jx += 13
+    merged_boxes(f"{nm}_北窗格", north_mull, WHITE)
+    merged_boxes(f"{nm}_山墙窗带", side_bands, DARK)
+    merged_boxes(f"{nm}_山墙窗格", side_mull, WHITE)
+    merged_boxes(f"{nm}_分格线", slab_lines, CREAM)
+    merged_boxes(f"{nm}_伸缩缝", joints, JOINT)
+    # 入口: 门框+玻璃门+台阶两侧扶手
+    door_frames.append((x, y - sy/2 - 0.06, 0.45, 6.6, 0.12, 3.0))
+    doors.append((x, y - sy/2 - 0.13, 0.45, 6.0, 0.1, 2.8))
+    doors.append((x, y - sy/2 - 0.19, 0.45, 0.18, 0.06, 2.8))  # 门中缝
+    for sgn in (-1, 1):
+        rx = x + sgn * 5.6
+        rails.append((rx, y - sy/2 - 2.2, 1.35, 0.09, 4.2, 0.09))  # 扶手横杆
+        for dy in (-4.1, -2.2, -0.3):
+            rails.append((rx, y - sy/2 + dy, 0.45, 0.09, 0.09, 0.9))  # 立柱
+    # 南立面空调外机两台(主楼避开玻璃幕墙, 放两侧)
+    offs = (-30, 30) if nm == "主楼" else (-sx/4, sx/4)
+    for dx in offs:
+        ac_units.append((x + dx, y - sy/2 - 0.38, 2.85, 1.1, 0.65, 0.8))
+        for k in range(3):  # 格栅横条
+            ac_grilles.append((x + dx, y - sy/2 - 0.72, 3.0 + k*0.22, 0.95, 0.04, 0.09))
+merged_boxes("入口门框", door_frames, WHITE)
+merged_boxes("入口玻璃门", doors, GLASS)
+merged_boxes("台阶扶手", rails, METAL)
+merged_boxes("空调外机", ac_units, EQUIP)
+merged_boxes("空调格栅", ac_grilles, METAL)
+
+# 屋顶水箱(圆筒+锥顶) + 通风管
+TANK_POS = {"二排光伏楼": (-44, 74)}  # 避开光伏顶的特例位置
+for nm, x, y, sx, sy, fl in BLDGS:
+    h = fl * 3.6
+    tx, ty = TANK_POS.get(nm, (x + sx/2 - 6, y - sy/4))
+    bpy.ops.mesh.primitive_cylinder_add(vertices=18, radius=1.7, depth=2.2, location=(tx, ty, h + 1.6))
+    o = bpy.context.object; o.name = f"{nm}_水箱"; o.data.materials.append(EQUIP)
+    bpy.ops.mesh.primitive_cone_add(vertices=18, radius1=1.95, radius2=0.15, depth=0.85, location=(tx, ty, h + 3.1))
+    o = bpy.context.object; o.name = f"{nm}_水箱顶"; o.data.materials.append(ROOF)
+    for i, dx in enumerate((-2, 3)):  # 通风管两根
+        bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.28, depth=1.5,
+            location=(x + sx/4 + dx, y - sy/4, h + 1.25))
+        o = bpy.context.object; o.name = f"{nm}_通风管{i}"; o.data.materials.append(METAL)
+        bpy.ops.mesh.primitive_cone_add(vertices=10, radius1=0.45, radius2=0.05, depth=0.4,
+            location=(x + sx/4 + dx, y - sy/4, h + 2.2))
+        o = bpy.context.object; o.name = f"{nm}_通风帽{i}"; o.data.materials.append(METAL)
+
+# 钟楼钟面: 刻度 + 外圈(南北两面)
+ticks = []
+for k in range(12):
+    a = math.radians(k * 30)
+    tx, tz = -48 + math.sin(a) * 1.78, 30.5 + math.cos(a) * 1.78
+    s = 0.34 if k % 3 == 0 else 0.2
+    ticks.append((tx, -18.32, tz - s/2, 0.14, 0.08, s))   # 南钟面
+    ticks.append((tx, -5.68, tz - s/2, 0.14, 0.08, s))    # 北钟面
+merged_boxes("钟面刻度", ticks, DARK)
+for sgn, cy in ((-1, -18.3), (1, -5.7)):
+    bpy.ops.mesh.primitive_torus_add(major_segments=36, minor_segments=8, major_radius=2.2, minor_radius=0.14,
+        location=(-48, cy, 30.5), rotation=(math.radians(90), 0, 0))
+    o = bpy.context.object; o.name = f"钟面外圈{sgn}"; o.data.materials.append(GOLD)
+box("钟楼尖顶", -48, -12, 35.2, 3.2, 3.2, 1.6, RED)       # 塔顶小方台
+bpy.ops.mesh.primitive_cone_add(vertices=4, radius1=2.4, radius2=0.1, depth=2.2, location=(-48, -12, 37.9), rotation=(0, 0, math.radians(45)))
+o = bpy.context.object; o.name = "钟楼尖顶锥"; o.data.materials.append(ROOF)
+
+# 国旗改波浪形(同位置同尺寸, 替换平板旗) + 旗杆金球/基座台阶
+_old_flag = bpy.data.objects.get("国旗")
+if _old_flag:
+    bpy.data.objects.remove(_old_flag, do_unlink=True)
+_fv, _ff = [], []
+SEG_X, SEG_Z = 16, 4
+for iz in range(SEG_Z + 1):
+    for ix in range(SEG_X + 1):
+        fx = ix / SEG_X * 3.2
+        fy = -2 + math.sin(fx * 2.3) * 0.20 * (fx / 3.2)
+        _fv.append((fx, fy, 13.8 + iz / SEG_Z * 2.0))
+for iz in range(SEG_Z):
+    for ix in range(SEG_X):
+        a = iz * (SEG_X + 1) + ix
+        _ff.append((a, a + 1, a + SEG_X + 2, a + SEG_X + 1))
+        _ff.append((a, a + SEG_X + 1, a + SEG_X + 2, a + 1))  # 背面
+_fme = bpy.data.meshes.new("国旗")
+_fme.from_pydata(_fv, [], _ff); _fme.update()
+_flag = bpy.data.objects.new("国旗", _fme)
+bpy.context.collection.objects.link(_flag)
+_fme.materials.append(mat("旗红2", (0.8, 0.05, 0.05)))
+bpy.ops.mesh.primitive_uv_sphere_add(segments=14, ring_count=8, radius=0.24, location=(0, -2, 16.2))
+o = bpy.context.object; o.name = "旗杆金球"; o.data.materials.append(GOLD)
+merged_boxes("旗杆基座", [(0, -2, 0.25, 4.4, 4.4, 0.35), (0, -2, 0.6, 3.0, 3.0, 0.35),
+                          (0, -2, 0.95, 1.6, 1.6, 0.5)], PLAZA)
+
+# 校门: 伸缩门(名墙与门柱之间缺口) + 柱帽灯 + 名墙压顶/勒脚 + 斑马线
+gate_bars = []
+for sgn in (-1, 1):
+    gx = sgn * 24.4
+    for i in range(7):
+        gate_bars.append((gx - 1.2 + i * 0.4, -52, 0.25, 0.09, 0.09, 1.55))
+    gate_bars.append((gx, -52, 1.72, 2.7, 0.12, 0.14))   # 上横杆
+    gate_bars.append((gx, -52, 0.85, 2.7, 0.1, 0.1))     # 中横杆
+    gate_bars.append((gx, -52, 0.18, 3.4, 0.5, 0.08))    # 地面轨道
+merged_boxes("校门伸缩门", gate_bars, METAL)
+merged_boxes("校门柱帽", [(-27, -52, 7, 3.3, 3.3, 0.45), (27, -52, 7, 3.3, 3.3, 0.45)], CREAM)
+for sgn in (-1, 1):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=14, ring_count=8, radius=0.48, location=(sgn * 27, -52, 8.05))
+    o = bpy.context.object; o.name = f"校门柱灯{sgn}"; o.data.materials.append(LAMPHEAD)
+merged_boxes("校名墙压顶勒脚", [(0, -52, 4.2, 47, 3.1, 0.35), (0, -52, 0, 47, 3.1, 0.5)], CREAM)
+merged_boxes("南路斑马线", [(0, -106 + i * 2.1, 0.22, 5.2, 0.85, 0.04) for i in range(7)], WHITE)
+
+# 路灯: 广场两侧 + 南侧道路(灯杆/灯臂合并, 灯头发光材质)
+poles, heads = [], []
+def streetlight(x, y, z0, arm_dx, arm_dy):
+    poles.append((x, y, z0, 0.22, 0.22, 6.0))
+    poles.append((x + arm_dx/2, y + arm_dy/2, z0 + 5.85, abs(arm_dx) + 0.22, abs(arm_dy) + 0.22, 0.16))
+    heads.append((x + arm_dx, y + arm_dy, z0 + 5.72, 0.95, 0.4, 0.18))
+for sgn in (-1, 1):
+    for ly in (-40, -20, 0):
+        streetlight(sgn * 52, ly, 0.25, -sgn * 1.8, 0)
+for lx in range(-120, 121, 40):
+    streetlight(lx, -93, 0.2, 0, -1.8)
+merged_boxes("路灯杆", poles, METAL)
+merged_boxes("路灯头", heads, LAMPHEAD)
+
+# 广场长椅 + 花坛(砖砌边+绿篱+彩色花点)
+bench_wood, bench_legs = [], []
+for sgn in (-1, 1):
+    for by in (-35, -20, -5):
+        bx = sgn * 45
+        bench_wood.append((bx, by, 0.72, 0.6, 2.4, 0.12))            # 座面
+        bench_wood.append((bx + sgn * 0.32, by, 0.95, 0.12, 2.4, 0.55))  # 靠背
+        for dy in (-0.95, 0.95):
+            bench_legs.append((bx, by + dy, 0.25, 0.5, 0.12, 0.47))
+merged_boxes("广场长椅", bench_wood, WOOD)
+merged_boxes("长椅腿", bench_legs, METAL)
+bed_base, bed_green = [], []
+flower_cols = [mat("花红", (0.75, 0.15, 0.2)), mat("花黄", (0.9, 0.75, 0.15)),
+               mat("花粉", (0.9, 0.5, 0.65))]
+flower_boxes = [[], [], []]
+for fx in (-40, -20, 20, 40):
+    bed_base.append((fx, -43, 0.25, 8, 2.0, 0.5))
+    bed_green.append((fx, -43, 0.75, 7.6, 1.6, 0.28))
+    for i in range(9):
+        for j in range(2):
+            flower_boxes[(i + j) % 3].append(
+                (fx - 3.4 + i * 0.85, -43.4 + j * 0.8, 1.03, 0.3, 0.3, 0.22))
+merged_boxes("花坛边", bed_base, RED)
+merged_boxes("花坛绿篱", bed_green, GREEN)
+for i, fb in enumerate(flower_boxes):
+    merged_boxes(f"花坛花{i}", fb, flower_cols[i])
+
+# 行道树树冠加一层(小一号浅绿球偏移叠放)
+for _t in list(bpy.data.objects):
+    if _t.name.startswith("树冠") and not _t.name.startswith("树冠层"):
+        _r = _t.dimensions.x / 2
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=_r * 0.62,
+            location=(_t.location.x + _r * 0.45, _t.location.y + _r * 0.2,
+                      _t.location.z + _r * 0.55))
+        _c = bpy.context.object; _c.name = "树冠层"; _c.data.materials.append(LGREEN)
+
+# 看台座椅排(红蓝相间台阶) + 看台顶棚
+seat_red, seat_blue = [], []
+for i in range(5):
+    row = (111.3 - i * 1.05, 30, 5 + i * 0.55, 1.0, 40, 0.5)
+    (seat_red if i % 2 == 0 else seat_blue).append(row)
+merged_boxes("看台座椅红", seat_red, mat("座椅红", (0.65, 0.12, 0.12)))
+merged_boxes("看台座椅蓝", seat_blue, mat("座椅蓝", (0.15, 0.3, 0.65)))
+merged_boxes("看台棚柱", [(106.4, 12 + i * 9, 5, 0.3, 0.3, 4.6) for i in range(5)], METAL)
+box("看台顶棚", 109, 30, 9.6, 7.6, 46, 0.35, mat("蓝灰顶2", (0.36, 0.45, 0.55)))
+
+# 篮球场边线/中圈 + 篮筐圈
+court_lines = []
+for i in range(3):
+    for j in range(2):
+        cx, cy = 122 + i * 16, -47 + j * 18
+        court_lines += [(cx, cy - 7.6, 0.32, 13.6, 0.28, 0.04),
+                        (cx, cy + 7.6, 0.32, 13.6, 0.28, 0.04),
+                        (cx - 6.6, cy, 0.32, 0.28, 15.5, 0.04),
+                        (cx + 6.6, cy, 0.32, 0.28, 15.5, 0.04),
+                        (cx, cy, 0.32, 13.6, 0.28, 0.04)]
+        bpy.ops.mesh.primitive_torus_add(major_segments=28, minor_segments=6, major_radius=1.8, minor_radius=0.09,
+            location=(cx, cy, 0.38))
+        o = bpy.context.object; o.name = f"篮球中圈{i}{j}"; o.data.materials.append(WHITE)
+        bpy.ops.mesh.primitive_torus_add(major_segments=16, minor_segments=6, major_radius=0.24, minor_radius=0.035,
+            location=(cx, cy + 6.15, 3.05))
+        o = bpy.context.object; o.name = f"篮筐{i}{j}"
+        o.data.materials.append(mat("篮筐橙", (0.85, 0.4, 0.1)))
+merged_boxes("篮球场线", court_lines, WHITE)
+
+# 围墙柱帽(沿四面墙等距)
+caps = []
+for wx in range(-162, 163, 12):
+    caps.append((wx, 128, 2.6, 0.95, 0.95, 0.35))
+    if abs(wx) > 30:
+        caps.append((wx, -68, 2.6, 0.95, 0.95, 0.35))
+for wy in range(-62, 123, 12):
+    caps.append((-168, wy, 2.6, 0.95, 0.95, 0.35))
+    caps.append((168, wy, 2.6, 0.95, 0.95, 0.35))
+merged_boxes("围墙柱帽", caps, CREAM)
+
 # ---------- 相机 + 灯光 + 世界 ----------
 bpy.ops.object.camera_add(location=(185, -245, 175), rotation=(math.radians(58), 0, math.radians(38)))
 cam = bpy.context.object; cam.name = "航拍相机"; cam.data.lens = 30
