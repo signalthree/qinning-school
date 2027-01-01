@@ -199,8 +199,9 @@ for nm,x,y,sx,sy,fl in BLDGS:
     box(f"{nm}_楼梯间", x-sx/2+6, y, h+0.5, 7, 6, 2.6, RED)
     for i in range(3):  # 屋顶空调箱
         box(f"{nm}_空调{i}", x-8+i*9, y+sy/4, h+0.5, 2.2, 1.6, 1.1, mat("设备灰",(0.6,0.62,0.65)))
-    box(f"{nm}_入口雨棚", x, y-sy/2-1.6, 3.1, 10, 3.2, 0.35, WHITE)
-    box(f"{nm}_入口台阶", x, y-sy/2-2.2, 0, 12, 4.4, 0.45, PLAZA)
+    if nm not in ("西侧教学楼", "新建教学楼"):  # 用户2027-01-01: 原楼和复制楼没有入口雨棚/台阶
+        box(f"{nm}_入口雨棚", x, y-sy/2-1.6, 3.1, 10, 3.2, 0.35, WHITE)
+        box(f"{nm}_入口台阶", x, y-sy/2-2.2, 0, 12, 4.4, 0.45, PLAZA)
 # 主楼玻璃幕墙横竖框
 for i in range(12):
     box(f"幕墙竖框{i}", -22+i*4, 8.55, 3.5, 0.22, 0.15, 13.5, WHITE)
@@ -341,11 +342,12 @@ for nm, x, y, sx, sy, fl in BLDGS:
     merged_boxes(f"{nm}_山墙窗格", side_mull, WHITE)
     merged_boxes(f"{nm}_分格线", slab_lines, CREAM)
     merged_boxes(f"{nm}_伸缩缝", joints, JOINT)
-    # 入口: 门框+玻璃门+台阶两侧扶手
-    door_frames.append((x, y - sy/2 - 0.06, 0.45, 6.6, 0.12, 3.0))
-    doors.append((x, y - sy/2 - 0.13, 0.45, 6.0, 0.1, 2.8))
-    doors.append((x, y - sy/2 - 0.19, 0.45, 0.18, 0.06, 2.8))  # 门中缝
-    for sgn in (-1, 1):
+    # 入口: 门框+玻璃门+台阶两侧扶手(西侧原楼/新建楼无台阶扶手, 门落地)
+    dz = 0.0 if nm in ("西侧教学楼", "新建教学楼") else 0.45
+    door_frames.append((x, y - sy/2 - 0.06, dz, 6.6, 0.12, 3.0))
+    doors.append((x, y - sy/2 - 0.13, dz, 6.0, 0.1, 2.8))
+    doors.append((x, y - sy/2 - 0.19, dz, 0.18, 0.06, 2.8))  # 门中缝
+    for sgn in (() if dz == 0.0 else (-1, 1)):
         rx = x + sgn * 5.6
         rails.append((rx, y - sy/2 - 2.2, 1.35, 0.09, 4.2, 0.09))  # 扶手横杆
         for dy in (-4.1, -2.2, -0.3):
