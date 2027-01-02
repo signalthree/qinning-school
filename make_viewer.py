@@ -93,8 +93,9 @@ new GLTFLoader().parse(bytes.buffer, '', (gltf) => {
   model = gltf.scene;
   model.traverse((o) => {
     if (o.isMesh) {
-      o.castShadow = true;
-      o.receiveShadow = true;
+      const isCloud = o.name.includes('云朵');
+      o.castShadow = !isCloud;
+      o.receiveShadow = !isCloud;
       if (o.material) {
         o.material = o.material.clone();
         saved.push([o, o.material.color ? o.material.color.getHex() : 0xffffff]);
@@ -156,6 +157,7 @@ document.getElementById('night').addEventListener('click', (e) => {
   sun.intensity = night ? 0.35 : 2.2;
   sun.color.setHex(night ? 0xbdd4ff : 0xfff2dd);
   if (model) model.traverse((o) => {
+    if (o.name && o.name.includes('云朵')) { o.visible = !night; return; }
     if (!o.isMesh || !o.material || !o.material.emissive) return;
     const n = o.material.name || '';
     if (n.includes('窗户灯光')) o.material.emissiveIntensity = night ? 2.4 : 0.55;

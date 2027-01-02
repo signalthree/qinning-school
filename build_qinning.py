@@ -168,9 +168,9 @@ box("停车场东", 82, -52, 0, 60, 14, 0.2, PLAZA)
 
 # ---------- 树 (简单低模) ----------
 def tree(x, y, s=1.0):
-    bpy.ops.mesh.primitive_cylinder_add(radius=0.25 * s, depth=2.5 * s, location=(x, y, 1.25 * s))
+    bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.25 * s, depth=2.5 * s, location=(x, y, 1.25 * s))
     t = bpy.context.object; t.name = "树干"; t.data.materials.append(mat("树干", (0.35, 0.25, 0.18)))
-    bpy.ops.mesh.primitive_ico_sphere_add(radius=2.2 * s, location=(x, y, 4.2 * s))
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=2.2 * s, location=(x, y, 4.2 * s))
     c = bpy.context.object; c.name = "树冠"; c.data.materials.append(GREEN)
 for x in range(-45, 50, 15):
     tree(x, -40); tree(x, 2)
@@ -211,7 +211,7 @@ for i in range(5):
 FONT = bpy.data.fonts.load("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc")
 def text_obj(name, body, x, y, z, size, material=GOLD):
     cu = bpy.data.curves.new(name, 'FONT'); cu.body = body; cu.font = FONT
-    cu.size = size; cu.align_x = 'CENTER'; cu.align_y = 'CENTER'; cu.extrude = 0.12
+    cu.size = size; cu.align_x = 'CENTER'; cu.align_y = 'CENTER'; cu.extrude = 0.12; cu.resolution_u = 3
     o = bpy.data.objects.new(name, cu); bpy.context.collection.objects.link(o)
     o.location = (x, y, z); o.rotation_euler = (math.radians(90), 0, 0)
     cu.materials.append(material); return o
@@ -369,9 +369,9 @@ TANK_POS = {"二排光伏楼": (-44, 74)}  # 避开光伏顶的特例位置
 for nm, x, y, sx, sy, fl in BLDGS:
     h = fl * 3.6
     tx, ty = TANK_POS.get(nm, (x + sx/2 - 6, y - sy/4))
-    bpy.ops.mesh.primitive_cylinder_add(vertices=18, radius=1.7, depth=2.2, location=(tx, ty, h + 1.6))
+    bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=1.7, depth=2.2, location=(tx, ty, h + 1.6))
     o = bpy.context.object; o.name = f"{nm}_水箱"; o.data.materials.append(EQUIP)
-    bpy.ops.mesh.primitive_cone_add(vertices=18, radius1=1.95, radius2=0.15, depth=0.85, location=(tx, ty, h + 3.1))
+    bpy.ops.mesh.primitive_cone_add(vertices=12, radius1=1.95, radius2=0.15, depth=0.85, location=(tx, ty, h + 3.1))
     o = bpy.context.object; o.name = f"{nm}_水箱顶"; o.data.materials.append(ROOF)
     for i, dx in enumerate((-2, 3)):  # 通风管两根
         bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.28, depth=1.5,
@@ -610,7 +610,7 @@ for nm, x, y, sx, sy, fl in _BRICK_BLDGS:
         vx = x - sx/2 + 5.4 + off
         while vx < x + sx/2 - 1:
             _brick_v.append((vx, y - sy/2 - 0.02, z - 1.15, 0.09, 0.05, 1.1))
-            vx += 10.8
+            vx += 16.2
         z += 1.2; row += 1
 # 钟楼四面横缝
 z = 1.2
@@ -717,7 +717,7 @@ for _ in range(6):
     _person(_rng.uniform(-20, 20), _rng.uniform(-66, -58), 0.25)
 for idx, (col, boxes_) in enumerate(sorted(_people.items())):
     merged_boxes(f"学生校服{idx}", boxes_, mat(f"校服{idx}", col))
-merged_spheres("学生头", _heads, _SKIN, seg=8, rings=5)
+merged_spheres("学生头", _heads, _SKIN, seg=6, rings=4)
 merged_boxes("学生头发", _hair, _HAIRM)
 
 # 5) 宣传栏: 广场东西/主楼前/西侧楼前, 立柱+框+彩色海报+顶棚
@@ -794,6 +794,344 @@ for i in range(12):
     _bike_seats.append((bx, by - 0.14, 0.94, 0.24, 0.34, 0.07))
 merged_beams("自行车架轮", _bike_beams, mat("自行车色", (0.25, 0.28, 0.35), 0.45))
 merged_boxes("自行车座", _bike_seats, mat("车座黑", (0.08, 0.08, 0.09)))
+
+
+
+# ---------- 细节优化第四轮 (2027-01-02) ----------
+# 铁律: 不动建筑位置/尺寸/连廊, 不新增建筑结构; 只加装饰性小品, 合并网格为主
+from mathutils import Matrix as _Matrix
+
+def merged_ellipsoids(name, ells, material, seg=12, rings=8):
+    """ells: [(x,y,z,rx,ry,rz)] 低模椭球合并(云朵)"""
+    verts, faces = [], []
+    for (cx, cy, cz, rx, ry, rz) in ells:
+        b = len(verts)
+        for ri in range(rings + 1):
+            phi = math.pi * ri / rings
+            for si in range(seg):
+                th = 2 * math.pi * si / seg
+                verts.append((cx + rx*math.sin(phi)*math.cos(th),
+                              cy + ry*math.sin(phi)*math.sin(th),
+                              cz + rz*math.cos(phi)))
+        for ri in range(rings):
+            for si in range(seg):
+                a = b + ri*seg + si
+                c = b + ri*seg + (si + 1) % seg
+                faces.append((a, c, c + seg, a + seg))
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces); me.update()
+    o = bpy.data.objects.new(name, me)
+    bpy.context.collection.objects.link(o)
+    if material: me.materials.append(material)
+    return o
+
+def flat_text(name, body, x, y, z, size, material):
+    """平躺在地面上的文字(跑道号码), 北为上"""
+    cu = bpy.data.curves.new(name, 'FONT'); cu.body = body; cu.font = FONT
+    cu.size = size; cu.align_x = 'CENTER'; cu.align_y = 'CENTER'; cu.extrude = 0.04; cu.resolution_u = 3
+    o = bpy.data.objects.new(name, cu); bpy.context.collection.objects.link(o)
+    o.location = (x, y, z)
+    cu.materials.append(material); return o
+
+def facing_text(name, body, loc, size, material, xdir, ydir, zdir):
+    """任意朝向文字: xdir=阅读方向, ydir=上, zdir=法线"""
+    cu = bpy.data.curves.new(name, 'FONT'); cu.body = body; cu.font = FONT
+    cu.size = size; cu.align_x = 'CENTER'; cu.align_y = 'CENTER'; cu.extrude = 0.08; cu.resolution_u = 3
+    o = bpy.data.objects.new(name, cu); bpy.context.collection.objects.link(o)
+    o.matrix_basis = _Matrix(((xdir[0], ydir[0], zdir[0], loc[0]),
+                              (xdir[1], ydir[1], zdir[1], loc[1]),
+                              (xdir[2], ydir[2], zdir[2], loc[2]),
+                              (0, 0, 0, 1)))
+    cu.materials.append(material); return o
+
+HEDGE = mat("绿篱", (0.08, 0.32, 0.10))
+SAND = mat("沙坑", (0.85, 0.75, 0.52))
+BANNER = mat("横幅红", (0.72, 0.08, 0.08))
+CURTAIN = mat("窗帘", (0.78, 0.84, 0.88), 0.6)
+STONE = mat("文化石", (0.48, 0.44, 0.40))
+CLOUDMAT = mat("云朵白", (0.97, 0.98, 1.0), 1.0)
+
+# --- 绿化: 灌木球 + 绿篱墙 + 补行道树 ---
+_shrubs = []
+for sgn in (-1, 1):  # 广场两侧
+    for sy_ in range(-42, 7, 6):
+        _shrubs.append((sgn * 53.5, sy_, 0.95, 0.72))
+for sx_ in list(range(-36, -17, 5)) + list(range(19, 37, 5)):  # 主楼前(避开雨棚台阶)
+    _shrubs.append((sx_, 6.5, 0.72, 0.72))
+for sx_ in (-104, -96, -72, -64):  # 西侧原楼前(避开入口门)
+    _shrubs.append((sx_, 20.4, 0.72, 0.72))
+for sx_ in (-104, -95, -77, -68):  # 新建楼前铺地边
+    _shrubs.append((sx_, 55.4, 0.97, 0.72))
+for sx_ in (64, 72, 100, 108):  # 东侧教学楼前
+    _shrubs.append((sx_, 12.4, 0.72, 0.72))
+for sx_ in (64, 72, 100, 108):  # 东南楼前
+    _shrubs.append((sx_, -33.6, 0.72, 0.72))
+for k in range(8):  # 圆形花园边缘(避开北侧体育馆)
+    a = math.radians(k * 45)
+    if 45 < k * 45 < 135:
+        continue
+    _shrubs.append((-88 + math.cos(a) * 11, 90 + math.sin(a) * 11, 1.05, 0.82))
+merged_spheres("灌木球", _shrubs, HEDGE, seg=6, rings=4)
+merged_boxes("绿篱墙", [
+    (-100, -65.8, 0, 120, 1.2, 0.85), (108, -65.8, 0, 104, 1.2, 0.85),   # 南墙内(留校门/校车)
+    (-138, 125.5, 0, 44, 1.2, 0.85), (50, 125.5, 0, 220, 1.2, 0.85),     # 北墙内(避开体育馆)
+    (166, 30, 0, 1.2, 180, 0.85), (-165.5, 30, 0, 1.2, 180, 0.85),       # 东西墙内
+], HEDGE)
+_new_trees = [(x, 122) for x in (-50, -30, -10, 10, 30, 50, 70)] + \
+             [(-122, y) for y in (-40, -20, 0, 20, 40, 60)] + [(-20, -60), (20, -60)]
+for _tx, _ty in _new_trees:
+    tree(_tx, _ty)
+merged_spheres("新树冠层", [(x + 1.0, y + 0.44, 5.41, 1.36) for x, y in _new_trees],
+               LGREEN, seg=6, rings=4)
+# 校门内两侧花坛(复用花坛样式)
+_bed2_base, _bed2_green = [], []
+_flower2 = [[], [], []]
+for fx in (-38, 38):
+    _bed2_base.append((fx, -60, 0.25, 8, 2.0, 0.5))
+    _bed2_green.append((fx, -60, 0.75, 7.6, 1.6, 0.28))
+    for i in range(9):
+        for j in range(2):
+            _flower2[(i + j) % 3].append(
+                (fx - 3.4 + i * 0.85, -60.4 + j * 0.8, 1.03, 0.3, 0.3, 0.22))
+merged_boxes("校门花坛边", _bed2_base, RED)
+merged_boxes("校门花坛绿篱", _bed2_green, GREEN)
+for i, fb in enumerate(_flower2):
+    merged_boxes(f"校门花坛花{i}", fb, flower_cols[i])
+# 圆形花园花环(两圈彩色花点) + 升旗台周边花环
+_garden_flowers = [[], [], []]
+for ring_r, n in ((9.5, 44), (6.5, 30)):
+    for k in range(n):
+        a = 2 * math.pi * k / n
+        _garden_flowers[k % 3].append(
+            (-88 + math.cos(a) * ring_r, 90 + math.sin(a) * ring_r, 0.42, 0.42, 0.42, 0.3))
+for k in range(28):
+    a = 2 * math.pi * k / 28
+    _garden_flowers[k % 3].append(
+        (math.cos(a) * 3.6, -2 + math.sin(a) * 3.6, 0.25, 0.4, 0.4, 0.32))
+for i, fb in enumerate(_garden_flowers):
+    merged_boxes(f"花环花{i}", fb, flower_cols[i])
+merged_spheres("升旗台灌木", [(math.cos(2*math.pi*k/14) * 4.4,
+                                -2 + math.sin(2*math.pi*k/14) * 4.4, 0.62, 0.42)
+                               for k in range(14)], HEDGE, seg=6, rings=4)
+
+# --- 操场: 起跑线/道次号码/跳远沙坑/铅球区/球门网/看台横幅旗帜 ---
+merged_boxes("跑道起跑线", [(138, -12, 0.26, 50, 0.55, 0.05),
+                            (138, 72, 0.26, 50, 0.55, 0.05)], WHITE)
+for i in range(6):
+    flat_text(f"道次号码{i+1}", str(i + 1), 116 + i * 8.8, -15.6, 0.28, 2.4, WHITE)
+merged_boxes("跳远沙坑", [(113.8, 46, 0.26, 3.6, 10, 0.14)], SAND)
+merged_boxes("跳远助跑道", [(113.8, 33, 0.26, 1.4, 15, 0.06)], TRACK)
+merged_boxes("跳远起跳板", [(113.8, 40.6, 0.3, 1.6, 0.35, 0.08)], WHITE)
+bpy.ops.mesh.primitive_torus_add(major_segments=28, minor_segments=6, major_radius=1.07,
+    minor_radius=0.09, location=(160, 60, 0.34))
+o = bpy.context.object; o.name = "铅球投掷圈"; o.data.materials.append(WHITE)
+merged_beams("铅球扇区线", [((160, 60, 0.36), (156.2, 71, 0.36), 0.16),
+                             ((160, 60, 0.36), (163.6, 71, 0.36), 0.16)], WHITE)
+_net_beams = []
+for sgn in (-1, 1):  # 两端球门网(后框+顶网+侧网格)
+    gy = 30 + sgn * 34
+    by = gy + sgn * 1.9
+    _net_beams += [((134.35, by, 0.5), (134.35, by, 2.4), 0.07),
+                   ((141.65, by, 0.5), (141.65, by, 2.4), 0.07),
+                   ((134.35, by, 2.4), (141.65, by, 2.4), 0.07),
+                   ((134.35, gy, 2.4), (134.35, by, 2.4), 0.07),
+                   ((141.65, gy, 2.4), (141.65, by, 2.4), 0.07)]
+    for i in range(9):  # 后网竖线
+        nx_ = 134.35 + i * 0.9125
+        _net_beams.append(((nx_, by, 0.5), (nx_, by, 2.4), 0.035))
+    for zz in (1.0, 1.5, 2.0):  # 后网横线
+        _net_beams.append(((134.35, by, zz), (141.65, by, zz), 0.035))
+merged_beams("足球门网", _net_beams, mat("球网灰", (0.82, 0.84, 0.86), 0.6))
+box("看台横幅", 112.95, 30, 7.75, 0.16, 32, 1.65, BANNER)
+facing_text("看台横幅字", "拼搏进取 勇创佳绩", (113.1, 30, 8.58), 1.18, WHITE,
+            (0, 1, 0), (0, 0, 1), (1, 0, 0))
+_flag_poles, _flags = [], {}
+_FLAG_COLS = [(0.75,0.15,0.15),(0.15,0.35,0.75),(0.95,0.75,0.15),(0.20,0.60,0.30),(0.90,0.45,0.10)]
+for i, fy in enumerate((12, 21, 30, 39, 48)):
+    _flag_poles.append((109, fy, 9.95, 0.12, 0.12, 2.3))
+    _flags.setdefault(_FLAG_COLS[i], []).append((109.8, fy, 11.35, 1.55, 0.06, 0.85))
+merged_boxes("看台旗杆", _flag_poles, METAL)
+for idx, (col, boxes_) in enumerate(sorted(_flags.items())):
+    merged_boxes(f"看台彩旗{idx}", boxes_, mat(f"彩旗{idx}", col, 0.6))
+
+# --- 广场地面拼花(灰色系环+放射线, 不用红圆) ---
+for ri, rr in enumerate((7, 11, 15)):
+    bpy.ops.mesh.primitive_torus_add(major_segments=48, minor_segments=5, major_radius=rr,
+        minor_radius=0.17, location=(0, -22, 0.3))
+    o = bpy.context.object; o.name = f"广场拼花环{ri}"
+    o.data.materials.append(mat("拼花灰", (0.42, 0.42, 0.44)))
+_radial = []
+for k in range(12):
+    a = math.radians(k * 30)
+    _radial.append(((math.cos(a)*7, -22 + math.sin(a)*7, 0.32),
+                    (math.cos(a)*15, -22 + math.sin(a)*15, 0.32), 0.2))
+merged_beams("广场拼花放射线", _radial, mat("拼花灰2", (0.42, 0.42, 0.44)))
+
+# --- 道路: 减速带/路缘石/残疾人车位/校车 ---
+_bump_y, _bump_b = [], []
+for i in range(15):  # 校门内减速带(黄黑相间)
+    (_bump_y if i % 2 == 0 else _bump_b).append((-8.4 + i * 1.2, -60, 0.25, 1.2, 0.95, 0.18))
+for i in range(13):  # 西侧道路减速带
+    (_bump_y if i % 2 == 0 else _bump_b).append((-157.2 + i * 1.2, -20, 0.2, 1.2, 0.95, 0.18))
+merged_boxes("减速带黄", _bump_y, mat("减速带黄", (0.92, 0.72, 0.12)))
+merged_boxes("减速带黑", _bump_b, mat("减速带黑", (0.10, 0.10, 0.11)))
+merged_boxes("路缘石", [(-116, -91.5, 0.2, 108, 0.55, 0.32), (116, -91.5, 0.2, 108, 0.55, 0.32),
+                        (-141.5, 15, 0.2, 0.55, 210, 0.32)], mat("路缘石色", (0.62, 0.62, 0.60)))
+merged_boxes("残疾人车位", [(58, -52, 0.21, 5.4, 11, 0.05), (-55, -52, 0.21, 5.4, 11, 0.05)],
+             mat("无障碍蓝", (0.15, 0.35, 0.75)))
+# 校车(黄色大巴, 停校门内东侧)
+BUS = mat("校车黄", (0.95, 0.72, 0.10), 0.4)
+box("校车车身", 46, -64.85, 0.8, 11, 2.6, 2.55, BUS, bevel=0.22)
+box("校车车顶", 46, -64.85, 3.35, 10.4, 2.3, 0.28, mat("校车顶黄", (0.96, 0.84, 0.45), 0.45))
+merged_boxes("校车车窗", [(46, -66.18, 2.15, 10.2, 0.08, 0.95), (46, -63.52, 2.15, 10.2, 0.08, 0.95),
+                          (51.52, -64.85, 2.0, 0.08, 2.2, 1.1)], DARK)
+merged_boxes("校车腰线", [(46, -66.2, 1.55, 10.6, 0.06, 0.3), (46, -63.5, 1.55, 10.6, 0.06, 0.3)], BANNER)
+for wx in (42.5, 49.5):
+    for wy in (-66.0, -63.7):
+        bpy.ops.mesh.primitive_cylinder_add(vertices=14, radius=0.5, depth=0.35,
+            location=(wx, wy, 0.75), rotation=(math.radians(90), 0, 0))
+        o = bpy.context.object; o.name = "校车轮"; o.data.materials.append(mat("轮胎2", (0.05, 0.05, 0.06)))
+text_obj("校车字", "校 车", 46, -66.45, 1.12, 0.8, DARK)
+
+# --- 建筑装饰: 窗帘/走廊栏杆/太阳能热水器/空调管线/墙面标语 ---
+_rng2 = _random.Random(20270102)
+_curtains, _rails_h, _rails_v, _ac_pipes = [], [], [], []
+for nm, x, y, sx, sy, fl in BLDGS:
+    nx = int(sx // 4)
+    for f in range(fl):
+        z = f * 3.6 + 1.22
+        for i in range(nx):  # 南面约25%窗挂窗帘
+            if _rng2.random() < 0.25:
+                wx = x - sx*0.46 + (i + 0.5) * (sx*0.92 / max(nx, 1))
+                if nm == "主楼" and abs(wx - x) < 23:
+                    continue
+                _curtains.append((wx, y - sy/2 - 0.115, z, sx*0.92/max(nx,1)*0.6, 0.04, 1.28))
+        if nm != "主楼" and f >= 1:  # 南面走廊栏杆(横杆+立柱)
+            ry = y - sy/2 - 0.3
+            for rz in (f * 3.6 + 0.35, f * 3.6 + 0.78):
+                _rails_h.append((x, ry, rz, sx * 0.94, 0.07, 0.07))
+            px = x - sx/2 + 2
+            while px < x + sx/2 - 1:
+                _rails_v.append((px, ry, f * 3.6 + 0.08, 0.06, 0.06, 0.78))
+                px += 6.5
+    offs = (-30, 30) if nm == "主楼" else (-sx/4, sx/4)  # 空调排水管
+    for dx in offs:
+        _ac_pipes.append((x + dx + 0.72, y - sy/2 - 0.5, 0.3, 0.11, 0.11, 2.55))
+merged_boxes("窗帘", _curtains, CURTAIN)
+merged_boxes("走廊栏杆横杆", _rails_h, METAL)
+merged_boxes("走廊栏杆立柱", _rails_v, METAL)
+merged_boxes("空调管线", _ac_pipes, EQUIP)
+_heater_stands = []
+for nm, x, y, sx, sy, fl in BLDGS:  # 屋顶太阳能热水器(横置水箱+斜板)
+    h = fl * 3.6
+    hx, hy = x - sx/4 + 1.5, y - sy/4
+    bpy.ops.mesh.primitive_cylinder_add(vertices=14, radius=0.55, depth=2.4,
+        location=(hx, hy + 0.95, h + 1.8), rotation=(0, math.radians(90), 0))
+    o = bpy.context.object; o.name = f"{nm}_太阳能水箱"; o.data.materials.append(EQUIP)
+    _panel = box(f"{nm}_太阳能板", hx, hy - 0.1, h + 0.95, 2.4, 1.7, 0.12, GLASS)
+    _panel.rotation_euler = (math.radians(28), 0, 0)
+    for dx in (-1.0, 1.0):
+        _heater_stands.append((hx + dx, hy + 0.8, h + 0.5, 0.14, 0.14, 0.85))
+        _heater_stands.append((hx + dx, hy - 0.7, h + 0.5, 0.14, 0.14, 0.35))
+merged_boxes("太阳能支架", _heater_stands, METAL)
+text_obj("主楼标语左", "学思并重", -30.5, 8.72, 14.45, 2.1)
+text_obj("主楼标语右", "持续发展", 30.5, 8.72, 14.45, 2.1)
+text_obj("东楼标语左", "面向全体", 73, 13.62, 14.45, 2.1)
+text_obj("东楼标语右", "关注个性", 99, 13.62, 14.45, 2.1)
+
+# --- 小品: 文化石/石桌石凳/健身器材/乒乓球台/篮板方框 ---
+box("文化石底座", 38, -2, 0.25, 5.2, 2.6, 0.45, PLAZA)
+bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=1.0, location=(38, -2, 1.35))
+_rock = bpy.context.object; _rock.name = "文化石"
+_rock.dimensions = (4.6, 2.0, 2.5); _rock.rotation_euler = (0, 0, math.radians(-6))
+_rock.data.materials.append(STONE)
+text_obj("文化石字", "秦宁", 38, -3.25, 1.35, 1.05)
+def _stone_table(cx, cy, cz):
+    bpy.ops.mesh.primitive_cylinder_add(vertices=16, radius=0.95, depth=0.16,
+        location=(cx, cy, cz + 0.72))
+    o = bpy.context.object; o.name = "石桌"; o.data.materials.append(STONE)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.32, depth=0.64,
+        location=(cx, cy, cz + 0.32))
+    o = bpy.context.object; o.name = "石桌柱"; o.data.materials.append(STONE)
+    for dx, dy in ((1.45, 0), (-1.45, 0), (0, 1.45), (0, -1.45)):
+        bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.34, depth=0.45,
+            location=(cx + dx, cy + dy, cz + 0.225))
+        o = bpy.context.object; o.name = "石凳"; o.data.materials.append(STONE)
+_stone_table(-88, 90, 0.6)    # 圆形花园中心
+_stone_table(-118, 30, 0.0)   # 西侧空地
+_fit_beams, _fit_boxes = [], []
+for dx in (-0.55, 0.55):  # 双杠
+    _fit_beams.append(((-130 + dx, 6.5, 1.55), (-130 + dx, 9.5, 1.55), 0.09))
+    for dy in (6.7, 9.3):
+        _fit_boxes.append((-130 + dx, dy, 0, 0.1, 0.1, 1.55))
+for dx in (-1.3, 1.3):  # 单杠
+    _fit_boxes.append((-126 + dx, 13.5, 0, 0.12, 0.12, 2.5))
+_fit_beams.append(((-127.3, 13.5, 2.5), (-124.7, 13.5, 2.5), 0.08))
+for dx in (-0.8, 0.8):  # 扭腰器
+    _fit_boxes.append((-128 + dx, 17.5, 0, 0.12, 0.12, 1.05))
+    bpy.ops.mesh.primitive_cylinder_add(vertices=16, radius=0.42, depth=0.1,
+        location=(-128 + dx, 17.5, 1.12))
+    o = bpy.context.object; o.name = "扭腰盘"
+    o.data.materials.append(mat("健身蓝", (0.16, 0.38, 0.72), 0.5))
+merged_beams("健身器材杠", _fit_beams, mat("健身蓝2", (0.16, 0.38, 0.72), 0.5))
+merged_boxes("健身器材柱", _fit_boxes, mat("健身蓝3", (0.16, 0.38, 0.72), 0.5))
+_tt_tops, _tt_lines, _tt_legs, _tt_nets = [], [], [], []
+for tx in (120, 138, 156):  # 乒乓球台(篮球场南侧)
+    _tt_tops.append((tx, -62, 0.72, 2.74, 1.53, 0.09))
+    _tt_lines += [(tx, -62, 0.82, 2.74, 0.05, 0.02), (tx, -62.74, 0.82, 2.74, 0.05, 0.02),
+                  (tx, -61.26, 0.82, 2.74, 0.05, 0.02)]
+    _tt_nets.append((tx, -62, 0.81, 0.05, 1.7, 0.16))
+    for dx in (-1.15, 1.15):
+        for dy in (-0.6, 0.6):
+            _tt_legs.append((tx + dx, -62 + dy, 0, 0.09, 0.09, 0.72))
+merged_boxes("乒乓球台面", _tt_tops, mat("乒乓蓝", (0.12, 0.30, 0.62), 0.45))
+merged_boxes("乒乓球台线", _tt_lines, WHITE)
+merged_boxes("乒乓球网", _tt_nets, mat("球网深", (0.15, 0.20, 0.28), 0.6))
+merged_boxes("乒乓球台腿", _tt_legs, METAL)
+_board_frames = []
+for i in range(3):  # 篮板红色方框
+    for j in range(2):
+        cx, cy = 122 + i * 16, -47 + j * 18
+        fy = cy + 6.5
+        _board_frames += [(cx - 0.32, fy, 3.12, 0.07, 0.05, 0.62),
+                          (cx + 0.32, fy, 3.12, 0.07, 0.05, 0.62),
+                          (cx, fy, 3.7, 0.71, 0.05, 0.07),
+                          (cx, fy, 3.12, 0.71, 0.05, 0.07)]
+merged_boxes("篮板方框", _board_frames, BANNER)
+
+# --- 人物追加: 看台观众/跑道学生/校门口值日/乒乓球/健身/花园 ---
+_people.clear(); _heads.clear(); _hair.clear()
+for _ in range(26):  # 看台观众
+    _row = _rng.randrange(5)
+    _person(111.3 - _row * 1.05, _rng.uniform(12, 48), 5.5 + _row * 0.55)
+for _ry in (-6, 14, 30, 58):  # 西侧跑道(避开沙坑)
+    _person(114.5, _ry + _rng.uniform(-2, 2), 0.25)
+for _ry in (2, 22, 44, 66):  # 东侧跑道
+    _person(161.5, _ry + _rng.uniform(-2, 2), 0.25)
+for _px, _py in ((-10, -57), (10, -57), (-16, -63), (16, -63)):  # 校门口值日生
+    _person(_px, _py, 0.25)
+for tx in (120, 138, 156):  # 乒乓球对打
+    _person(tx - 1.9, -62, 0.0); _person(tx + 1.9, -62, 0.0)
+_person(-128.6, 8, 0.0); _person(-126, 12.2, 0.0); _person(-127.2, 17.5, 0.0)  # 健身区
+for _px, _py in ((-91.5, 87), (-84.5, 87), (-91.5, 93), (-84.5, 93)):  # 花园石桌边
+    _person(_px, _py, 0.42)
+for idx, (col, boxes_) in enumerate(sorted(_people.items())):
+    if boxes_:
+        merged_boxes(f"学生校服追加{idx}", boxes_, mat(f"校服追加{idx}", col))
+merged_spheres("学生头追加", _heads, _SKIN, seg=6, rings=4)
+merged_boxes("学生头发追加", _hair, _HAIRM)
+_people.clear(); _heads.clear(); _hair.clear()
+
+# --- 低模云朵(高空球团; 查看器夜景隐藏, 俯视渲染隐藏) ---
+_cloud_ells = []
+for (cx, cy, cz, s) in ((-178, -82, 132, 1.0), (-72, 158, 142, 1.15), (56, -128, 126, 0.9),
+                         (152, 122, 138, 1.05), (188, -42, 122, 0.85), (-188, 78, 146, 1.1),
+                         (98, 168, 132, 0.95), (-142, -128, 140, 0.85)):
+    for (dx, dy, dz, r) in ((0, 0, 0, 8.5), (-7.5, 1.5, -0.8, 6.0), (7.5, -1.0, -0.6, 6.4),
+                            (-3.5, -2.5, 1.6, 5.2), (4.0, 2.5, 1.4, 5.6), (0.5, 0, 2.6, 5.8)):
+        _cloud_ells.append((cx + dx * s, cy + dy * s, cz + dz * s,
+                            r * s * 1.45, r * s * 0.95, r * s * 0.52))
+merged_ellipsoids("云朵", _cloud_ells, CLOUDMAT, seg=8, rings=5)
 
 
 # ---------- 相机 + 灯光 + 世界 ----------
